@@ -1,0 +1,34 @@
+# Generated build products and local analysis
+/build/
+/build-*/
+/out/
+/backups/
+/analysis/
+__pycache__/
+*.py[cod]
+*.o
+*.obj
+*.elf
+*.bin
+*.hex
+*.map
+*.lst
+*.su
+*.ulg
+*.log
+
+# Local assistant state and credentials
+/.agents/
+/.aws/
+/.codex/
+/.claude/
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Editor temporary files
+*.swp
+*.swo
+*~

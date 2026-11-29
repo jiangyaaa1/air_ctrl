@@ -1,0 +1,45 @@
+{
+    "version": "0.2.0",
+    "configurations": [
+        {
+            "name": "STM32: 下载并调试 (J-Link)",
+            "type": "cortex-debug",
+            "request": "launch",
+            "cwd": "${workspaceFolder}",
+            "executable": "${workspaceFolder}/build/Debug/air_ctrl.elf",
+            "device": "STM32H743VI",
+            "servertype": "openocd",
+            "serverpath": "/home/jhh/.local/bin/openocd",
+            "configFiles": [
+                "${workspaceFolder}/openocd.cfg"
+            ],
+            "gdbPath": "/usr/bin/gdb-multiarch",
+            "preLaunchTask": "STM32: 烧录 J-Link (烧录后保持暂停)",
+            "runToEntryPoint": "main",
+            "overrideLaunchCommands": [
+                "monitor reset halt"
+            ]
+        },
+        {
+            "name": "STM32: 下载并连续运行 (J-Link)",
+            "type": "cortex-debug",
+            "request": "launch",
+            "cwd": "${workspaceFolder}",
+            "executable": "${workspaceFolder}/build/Debug/air_ctrl.elf",
+            "device": "STM32H743VI",
+            "servertype": "openocd",
+            "serverpath": "/home/jhh/.local/bin/openocd",
+            "configFiles": [
+                "${workspaceFolder}/openocd.cfg"
+            ],
+            "gdbPath": "/usr/bin/gdb-multiarch",
+            "preLaunchTask": "STM32: 烧录 J-Link (烧录后保持暂停)",
+            "runToEntryPoint": "",
+            "breakAfterReset": false,
+            "showDevDebugOutput": "raw",
+            "overrideLaunchCommands": [
+                "monitor reset halt"
+            ]
+        }
+    ]
+}

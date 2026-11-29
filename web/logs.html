@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>日志下载 · air_ctrl / STM32H743</title>
+  <link rel="icon" href="/favicon.svg">
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/logs.css">
+  <script src="/logs.js?v=clear" defer></script>
+</head>
+<body>
+  <div class="shell">
+    <aside class="sidebar">
+      <div class="brand"><div class="brand-mark">✳</div><div><strong>FLIGHT LOCAL</strong><small>STM32H743 / PX4 工作台</small></div></div>
+      <div class="nav-label">工作区</div>
+      <nav aria-label="主导航">
+        <a href="/" data-route="/"><span class="nav-icon">⌁</span> 总览</a>
+        <a href="/settings" data-route="/settings"><span class="nav-icon">◎</span> 飞行参数</a>
+        <a href="/telemetry" data-route="/telemetry"><span class="nav-icon">◉</span> 接收数据</a>
+        <a class="active" href="/logs" aria-current="page"><span class="nav-icon" aria-hidden="true">⇩</span> 日志下载</a>
+        <a href="/debug" data-route="/debug"><span class="nav-icon">⌘</span> 调试与构建</a><a href="/constraints" data-route="/constraints"><span class="nav-icon" aria-hidden="true">⊢</span> 代码限制</a><a href="/logic" data-route="/logic"><span class="nav-icon" aria-hidden="true">⋈</span> 业务逻辑</a>
+      </nav>
+      <div class="sidebar-bottom"><div class="side-dot"></div><span>仅本机访问</span></div>
+    </aside>
+    <div class="workspace">
+      <header class="tool-header">
+        <a class="back" href="/" aria-label="返回控制台">‹ 返回</a>
+        <h1>分析工具</h1>
+      </header>
+      <main>
+        <div class="intro">
+          <h2>STM32H743 SD 卡日志</h2>
+          <p>选中一行后点击下载。日期按本机时区显示。</p>
+          <p id="log-status" role="status">正在连接板端…</p>
+        </div>
+        <div class="log-workspace">
+          <div class="table-frame">
+            <table aria-label="SD 卡日志文件">
+              <thead><tr><th scope="col">ID</th><th scope="col">日期</th><th scope="col">大小</th><th scope="col">状态</th><th scope="col">文件名</th></tr></thead>
+              <tbody id="log-rows"></tbody>
+            </table>
+            <p id="log-empty">正在读取日志列表…</p>
+          </div>
+          <div class="actions" aria-label="日志操作">
+            <button type="button" id="log-refresh">刷新</button>
+            <button type="button" id="log-download" disabled>下载</button>
+            <button type="button" id="log-clear" disabled>清除所有日志</button>
+            <button type="button" id="log-clock" disabled>同步时间</button>
+            <button type="button" id="log-more" hidden>加载更多</button>
+          </div>
+        </div>
+      </main>
+    </div>
+  </div>
+</body>
+</html>
