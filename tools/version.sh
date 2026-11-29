@@ -71,7 +71,13 @@ case "${1:-help}" in
         ;;
     push)
         require_repo
-        git remote get-url origin >/dev/null
+        if ! git remote get-url origin >/dev/null 2>&1; then
+            echo '尚未配置 GitHub 远程仓库 origin；本地已保存的阶段不受影响。' >&2
+            echo '请先在 GitHub 创建 air_ctrl 空仓库，然后执行：' >&2
+            echo '  git remote add origin https://github.com/jiangyaaa1/air_ctrl.git' >&2
+            echo '  bash tools/version.sh push' >&2
+            exit 1
+        fi
         git push -u origin HEAD
         git push origin 'refs/tags/checkpoint-*:refs/tags/checkpoint-*'
         echo '当前分支和阶段标签已上传 GitHub。'
