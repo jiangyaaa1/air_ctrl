@@ -122,6 +122,10 @@ class Logs:
                                     argument, ocr, polls, elapsed = self.bridge.openocd.read_words(symbols[POWERON_SYMBOL], 4)
                                     detail += (f" · ACMD41参数=0x{argument:08X}，OCR=0x{ocr:08X}，"
                                                f"轮询{polls}次/{elapsed}ms")
+                                    if argument & 0x80000000:
+                                        detail += " · 初始化参数含保留位，请更新修正版固件"
+                                    elif error == 0x01000000 and ocr & 0x80000000 == 0:
+                                        detail += " · 若持续失败，请完全断电重插 SD 卡，并检查卡座接触及 3.3V 供电"
                     else:
                         detail = "等待 SD 卡初始化"
                     return {"files": [], "next": None, "storage": storage, "clock": clock, "detail": detail}

@@ -27,10 +27,12 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 if __package__:
+    from .code_catalog import build_catalog
     from . import mavlink_recording
     from . import mavlink_flash, sd_logs
     from .openocd_session import project_openocd_sessions
 else:
+    from code_catalog import build_catalog
     import mavlink_recording
     import mavlink_flash
     import sd_logs
@@ -39,11 +41,11 @@ else:
 ROOT = Path(__file__).resolve().parents[1]
 WEB = Path(__file__).resolve().parent
 CONFIG_PATH = WEB / "config.json"
-HEADER_PATH = ROOT / "Core/Inc/flight_config_generated.h"
+HEADER_PATH = ROOT / "user_jhh/core/APP/Config/flight_config_generated.h"
 BUILD_ID_PATH = ROOT / "build/Debug/generated/flight_build_id.h"
 ELF_PATH = ROOT / "build/Debug/air_ctrl.elf"
 FLASHED_ELF_PATH = ELF_PATH.with_name("air_ctrl.flashed.elf")
-ABI = 14
+ABI = 22
 TELEMETRY_ABI = 8
 MAX_EXTRA_WAYPOINTS = 7
 WAYPOINT_ACTIONS = {"next": 0, "land_stop": 1, "land_rearm": 2,
@@ -59,8 +61,8 @@ FIELDS = (
     ("target_up_m", "f", 0.0, 20.0),
     ("climb_rate_m_s", "f", 0.1, 20.0),
     ("horizontal_speed_m_s", "f", 0.1, 20.0),
-    ("horizontal_accel_m_s2", "f", 0.1, 30.0),
-    ("climb_accel_m_s2", "f", 0.1, 30.0),
+    ("horizontal_accel_m_s2", "f", 0.1, 200.0),
+    ("climb_accel_m_s2", "f", 0.1, 100.0),
     ("hover_ms", "I", 0, 600000),
     ("arm_wait_ms", "I", 500, 30000),
     ("arm_retry_ms", "I", 500, 10000),
@@ -72,7 +74,7 @@ FIELDS = (
     ("land_retry_ms", "I", 500, 10000),
     ("arrival_xy_m", "f", 0.05, 2.0),
     ("arrival_z_m", "f", 0.05, 2.0),
-    ("horizontal_tracking_accel_m_s2", "f", 0.1, 30.0),
+    ("horizontal_tracking_accel_m_s2", "f", 0.1, 200.0),
     ("horizontal_lead_m", "f", 0.1, 2.0),
     ("departure_speed_m_s", "f", 0.1, 20.0),
     ("departure_accel_m_s2", "f", 0.1, 30.0),
@@ -80,10 +82,54 @@ FIELDS = (
     ("impact_max_retreat_m", "f", 0.0, 2.0),
     ("vision_pursuit_speed_m_s", "f", 0.0, 20.0),
     ("vision_follow_distance_m", "f", 0.0, 10.0),
+    ("safety_tilt_limit_deg", "f", 5.0, 90.0),
+    ("vision_climb_rate_m_s", "f", 0.1, 20.0),
+    ("takeoff_accel_m_s2", "f", 0.1, 5.0),
+    ("vision_height_tolerance_m", "f", 0.01, 0.5),
+    ("vision_height_stable_speed_m_s", "f", 0.01, 1.0),
+    ("vision_height_stable_ms", "I", 0, 10000),
+    ("vision_height_align_speed_m_s", "f", 0.05, 2.0),
+    ("vision_height_align_accel_m_s2", "f", 0.1, 5.0),
+    ('cam_tx_m', 'f', -2, 2),
+    ('cam_ty_m', 'f', -2, 2),
+    ('cam_tz_m', 'f', -2, 2),
+    ('cam_roll_deg', 'f', -180, 180),
+    ('cam_pitch_deg', 'f', -180, 180),
+    ('cam_yaw_deg', 'f', -180, 180),
+    ('rf_tx_m', 'f', -2, 2),
+    ('rf_ty_m', 'f', -2, 2),
+    ('rf_tz_m', 'f', -2, 2),
+    ('vis_time_mode', 'I', 0, 1),
+    ('vis_latency_ms', 'f', 0, 300),
+    ('hit_tx_m', 'f', -2, 2),
+    ('hit_ty_m', 'f', -2, 2),
+    ('hit_tz_m', 'f', -2, 2),
+    ('vision_height_approach_speed_m_s', 'f', 0.05, 2),
+    ('vision_height_approach_accel_m_s2', 'f', 0.1, 5),
+    ('vision_height_gate_calibrated', 'I', 0, 1),
+    ('vision_height_gate_half_m', 'f', 0.01, 1),
+    ('vision_height_consist_frames', 'I', 3, 9),
+    ('vision_height_consist_span_m', 'f', 0.01, 0.5),
+    ('vision_height_pitch_rate_rad_s', 'f', 0.1, 5),
+    ('vision_height_min_dist_m', 'f', 0.1, 10),
+    ('vision_height_max_dist_m', 'f', 1, 100),
+    ('vision_height_blind_lock_m', 'f', 0.1, 10),
+    ('vision_height_loss_lock_ms', 'I', 50, 1000),
+    ('vision_height_window_gap_ms', 'I', 50, 2000),
 )
-CONFIG_STRUCT = struct.Struct("<I7f9I6fI21f11I4f")
+# Appended fields follow the action table in the C/SWD layout.
+TAIL_FLOAT_FIELDS = ("impact_threshold_m_s2", "impact_max_retreat_m",
+                     "vision_pursuit_speed_m_s", "vision_follow_distance_m",
+                     "safety_tilt_limit_deg", "vision_climb_rate_m_s",
+                     "takeoff_accel_m_s2", "vision_height_tolerance_m",
+                     "vision_height_stable_speed_m_s")
+TAIL_FIELDS = (*TAIL_FLOAT_FIELDS, "vision_height_stable_ms",
+               "vision_height_align_speed_m_s", "vision_height_align_accel_m_s2",
+               'cam_tx_m', 'cam_ty_m', 'cam_tz_m', 'cam_roll_deg', 'cam_pitch_deg', 'cam_yaw_deg', 'rf_tx_m', 'rf_ty_m', 'rf_tz_m', 'vis_time_mode', 'vis_latency_ms', 'hit_tx_m', 'hit_ty_m', 'hit_tz_m', 'vision_height_approach_speed_m_s', 'vision_height_approach_accel_m_s2', 'vision_height_gate_calibrated', 'vision_height_gate_half_m', 'vision_height_consist_frames', 'vision_height_consist_span_m', 'vision_height_pitch_rate_rad_s', 'vision_height_min_dist_m', 'vision_height_max_dist_m', 'vision_height_blind_lock_m', 'vision_height_loss_lock_ms', 'vision_height_window_gap_ms')
+CONFIG_STRUCT = struct.Struct("<I7f9I6fI21f11I9fI2ffffffffffIffffffIfIfffffII")
 TELEMETRY_STRUCT = struct.Struct("<30I12f52s4If5I")
 SAFETY_STRUCT = struct.Struct("<7I4f")
+SAFETY_HEIGHT_STRUCT = struct.Struct("<7I4f4I4f")
 SAFETY_REASONS = (
     "正常", "估计状态无效或过期", "下视测距无效或过期",
     "测距与本地高度持续不一致", "测距变化与垂直速度方向矛盾",
@@ -91,6 +137,7 @@ SAFETY_REASONS = (
     "起飞确认超时", "等待地面静止和 STANDBY 状态",
     "等待飞控心跳和本地位置数据",
     "高度一致性确认中：已暂停推进，等待测距与本地高度恢复一致",
+    "等待姿态补偿后的有效离地高度：已暂停推进",
 )
 TELEMETRY_NAMES = (
     "abi_version", "build_id", "now_ms", "config_applied_seq", "target_sysid", "armed",
@@ -132,10 +179,12 @@ def validate_config(value: object) -> dict:
         if not math.isfinite(item) or not minimum <= item <= maximum:
             raise ValueError(f"{name} 范围应为 {minimum}–{maximum}")
         if kind == "I" and (not isinstance(item, int) or item != int(item)):
-            raise ValueError(f"{name} 必须是整数毫秒")
+            raise ValueError(f"{name} 必须是整数")
         if name == "heartbeat_timeout_ms" and 0 < item < 500:
             raise ValueError("心跳超时应为 0（无限等待）或 500–10000 毫秒")
         cleaned[name] = float(item) if kind == "f" else int(item)
+    if not (cleaned["vision_height_min_dist_m"] <= cleaned["vision_height_blind_lock_m"] < cleaned["vision_height_max_dist_m"]):
+        raise ValueError("视觉距离需满足：最小距离 ≤ 锁定距离 < 最大距离")
     waypoints = value["extra_waypoints"]
     if not isinstance(waypoints, list) or len(waypoints) > MAX_EXTRA_WAYPOINTS:
         raise ValueError("后续航点最多 7 个")
@@ -173,14 +222,11 @@ def config_bytes(config: dict) -> bytes:
     values.extend([0.0] * (3 * (MAX_EXTRA_WAYPOINTS - len(points))))
     actions = [WAYPOINT_ACTIONS[action] for action in config["waypoint_actions"]]
     actions.extend([0] * (MAX_EXTRA_WAYPOINTS + 1 - len(actions)))
-    return CONFIG_STRUCT.pack(ABI, *(config[name] for name, *_ in FIELDS[:-4]),
+    return CONFIG_STRUCT.pack(ABI, *(config[name] for name, *_ in FIELDS[:-len(TAIL_FIELDS)]),
                               len(points), *values, int(config["auto_arm"]),
                               int(config["takeoff_protection_enabled"]),
                               int(config["takeoff_confirmation_enabled"]), *actions,
-                              config["impact_threshold_m_s2"],
-                              config["impact_max_retreat_m"],
-                              config["vision_pursuit_speed_m_s"],
-                              config["vision_follow_distance_m"])
+                              *(config[name] for name in TAIL_FIELDS))
 
 
 def generated_header(config: dict) -> str:
@@ -230,6 +276,45 @@ def save_config(config: dict) -> None:
 def load_config() -> dict:
     value = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
     value.setdefault("vision_follow_distance_m", 0.15)
+    # Preserve the effective legacy cosine threshold, not its incorrect comment.
+    value.setdefault("safety_tilt_limit_deg", 34.77)
+    # Old files shared one vertical limit; inherit it without changing speed.
+    value.setdefault("vision_climb_rate_m_s", value.get("climb_rate_m_s", 0.6))
+    value.setdefault("takeoff_accel_m_s2", 0.5)
+    value.setdefault("vision_height_tolerance_m", 0.05)
+    value.setdefault("vision_height_stable_speed_m_s", 0.10)
+    value.setdefault("vision_height_stable_ms", 300)
+    value.setdefault("vision_height_align_speed_m_s", 0.3)
+    value.setdefault("vision_height_align_accel_m_s2", 0.5)
+    value.setdefault('cam_tx_m', 0)
+    value.setdefault('cam_ty_m', 0)
+    value.setdefault('cam_tz_m', 0.05)
+    value.setdefault('cam_roll_deg', 0)
+    value.setdefault('cam_pitch_deg', 0)
+    value.setdefault('cam_yaw_deg', 0)
+    value.setdefault('rf_tx_m', 0)
+    value.setdefault('rf_ty_m', 0)
+    value.setdefault('rf_tz_m', 0)
+    value.setdefault('vis_time_mode', 0)
+    value.setdefault('vis_latency_ms', 45)
+    value.setdefault('hit_tx_m', 0)
+    value.setdefault('hit_ty_m', 0)
+    value.setdefault('hit_tz_m', 0)
+    value.setdefault('vision_height_approach_speed_m_s', 0.3)
+    value.setdefault('vision_height_approach_accel_m_s2', 0.5)
+    value.setdefault('vision_height_gate_calibrated', 0)
+    value.setdefault('vision_height_gate_half_m', 0.3)
+    value.setdefault('vision_height_consist_frames', 3)
+    value.setdefault('vision_height_consist_span_m', 0.1)
+    value.setdefault('vision_height_pitch_rate_rad_s', 0.8)
+    value.setdefault('vision_height_min_dist_m', 0.6)
+    value.setdefault('vision_height_max_dist_m', 30)
+    value.setdefault('vision_height_blind_lock_m', 0.7)
+    value.setdefault('vision_height_loss_lock_ms', 200)
+    value.setdefault('vision_height_window_gap_ms', 300)
+    value.pop("takeoff_jerk_m_s3", None)
+    value.pop("takeoff_height_lead_m", None)
+    value.pop("vision_lateral_speed_m_s", None)  # Removed setting in saved configs.
     return validate_config(value)
 
 
@@ -465,6 +550,12 @@ class Bridge:
     def _matched_symbols(self) -> dict:
         return self._matched_firmware()[0]
 
+    def _require_config_abi(self, symbols: dict) -> None:
+        # Require the same parameter layout before reading or writing it,
+        # including a build matched through air_ctrl.flashed.elf.
+        if self.openocd.read_words(symbols["g_flight_config"], 1)[0] != ABI:
+            raise RuntimeError("板上固件参数版本不匹配，请烧录新固件后再保存并应用")
+
     def state(self) -> dict:
         with self.lock:
             config = load_config()
@@ -478,6 +569,7 @@ class Bridge:
                 symbols = self._matched_symbols()
                 seq, raw = self._read_snapshot(symbols, "g_flight_telemetry", TELEMETRY_STRUCT.size)
                 telemetry = decode_telemetry(raw)
+                self._require_config_abi(symbols)
                 config_seq, ram_config = self._read_snapshot(symbols, "g_flight_config", CONFIG_STRUCT.size)
                 now = time.monotonic()
                 if self.last_seq is not None and seq != self.last_seq:
@@ -554,6 +646,11 @@ class Bridge:
         safety = dict(zip(("version", "fault", "fault_ms", "waiting", "range_age_ms",
                            "attitude_age_ms", "land_requests", "measured_up",
                            "height_error", "roll", "pitch"), values))
+        if safety["version"] >= 2:
+            _, raw = self._read_snapshot(symbols, "g_flight_safety", SAFETY_HEIGHT_STRUCT.size)
+            extended = SAFETY_HEIGHT_STRUCT.unpack(raw)
+            safety.update(zip(("height_ready", "height_status", "height_age_ms", "height_frame",
+                               "height_agl", "height_vup", "target_height_agl", "px4_relative_up"), extended[11:]))
         code = safety["fault"] or safety["waiting"]
         safety["message"] = SAFETY_REASONS[code] if code < len(SAFETY_REASONS) else "未知保护状态"
         return safety
@@ -627,6 +724,7 @@ class Bridge:
     def apply(self, config: dict) -> tuple[bool, str]:
         with self.lock:
             symbols = self._matched_symbols()
+            self._require_config_abi(symbols)
             addr = symbols["g_flight_config_seq"]
             previous = self.openocd.read_words(addr, 1)[0]
             if previous & 1:
@@ -718,6 +816,11 @@ class Handler(BaseHTTPRequestHandler):
         if route == "/api/bootstrap":
             self._json(HTTPStatus.OK, {"token": CSRF_TOKEN, "api_version": API_VERSION,
                                        "capabilities": CAPABILITIES})
+        elif route == "/api/code-tree":
+            try:
+                self._json(HTTPStatus.OK, build_catalog(ROOT / "user_jhh"))
+            except (OSError, ValueError) as exc:
+                self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": str(exc)})
         elif route == "/api/state":
             self._json(HTTPStatus.OK, {**BRIDGE.state(), "recording": RECORDER.status(),
                                        "api_version": API_VERSION, "capabilities": CAPABILITIES})
@@ -775,6 +878,10 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_header("X-Content-Type-Options", "nosniff")
                 self.end_headers()
                 shutil.copyfileobj(source, self.wfile)
+        elif route in ("/code", "/code/"):
+            self._static("code.html", "text/html; charset=utf-8")
+        elif route in ("/code.css", "/code.js"):
+            self._static(route[1:], "text/css; charset=utf-8" if route.endswith(".css") else "text/javascript; charset=utf-8")
         elif route == "/logs":
             self._static("logs.html", "text/html; charset=utf-8")
         elif route in ("/logs.css", "/logs.js"):

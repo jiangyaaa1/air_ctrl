@@ -3149,7 +3149,11 @@ static uint32_t SD_PowerON(SD_HandleTypeDef *hsd)
   uint32_t response = 0U;
   uint32_t validvoltage = 0U;
   uint32_t errorstate;
-  uint32_t operating_condition = SDMMC_VOLTAGE_WINDOW_SD;
+  /* ACMD41 argument bit31 is RESERVED, not the response's READY bit.
+     The legacy 0x80100000 macro includes bit31: sending it with HCS made
+     0xC0100000. Keep only the voltage window here, then add HCS/S18R below.
+     SD Physical Layer Simplified Specification 7.10, ACMD41 definition. */
+  uint32_t operating_condition = SDMMC_VOLTAGE_WINDOW_SD & 0x00FFFFFFU;
   for (uint32_t i = 0U; i < 4U; ++i) g_sd_poweron_detail[i] = 0U;
 #if (USE_SD_TRANSCEIVER != 0U)
   uint32_t tickstart = HAL_GetTick();

@@ -3,8 +3,30 @@
 #include <math.h>
 #include <stdio.h>
 
+static void independent_yaw(void)
+{
+  /* Independent yaw neither needs depth nor invokes translation planning. */
+  float yaw=0,limit=.785398163f;
+  for(unsigned i=0;i<20;++i) {
+    float old=yaw;
+    yaw=vision_servo_yaw_step(yaw,.8f,limit,.05f);
+    assert(yaw>0 && yaw<=limit && fabsf(yaw-old)<=.078541f);
+  }
+  assert(fabsf(yaw-limit)<.00001f);
+  for(unsigned i=0;i<40;++i)
+    yaw=vision_servo_yaw_step(yaw,-.8f,limit,.05f);
+  assert(fabsf(yaw+limit)<.00001f);
+  for(unsigned i=0;i<20;++i)
+    yaw=vision_servo_yaw_step(yaw,.005f,limit,.05f);
+  assert(yaw==0);
+  assert(vision_servo_yaw_step(.1f,NAN,limit,.05f)==0);
+  assert(vision_servo_yaw_step(.1f,.2f,INFINITY,.05f)==0);
+  assert(vision_servo_yaw_step(.1f,.2f,limit,0)==0);
+}
+
 int main(void)
 {
+  independent_yaw();
   VisionServoLimits l={.15f,.3f,.3f,.785398163f,.5f,.8f};
   VisionServoCommand c={0};
   assert(vision_servo_step(&c,.1f,-.1f,2,&l,.05f));

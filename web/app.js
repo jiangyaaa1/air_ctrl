@@ -12,23 +12,63 @@ let renderedConfigKey = null;
 let toastTimer;
 const histories = [];
 const groups = [
-  {name:'航点 1', hint:'所有航点都相对解锁时的起飞点 (0, 0, 0)。X/Y 沿 PX4 本地水平轴，Z 向上。', fields:[
+  {name:'航点 1', hint:'X/Y 相对解锁时的起飞点，沿 PX4 本地水平轴；高度使用姿态补偿后的离地高度，向上为正。', fields:[
     ['target_x_m','航点 1 X','m','-30 ～ 30'],['target_y_m','航点 1 Y','m','-30 ～ 30'],['target_up_m','航点 1 高度','m','0 ～ 20']]},
   {name:'运动与任务', hint:'速度是设定点上限；实际速度还受航段长度、加速度、PX4 和机体限制。', fields:[
-    ['horizontal_speed_m_s','水平运行速度','m/s','0.1 ～ 20'],['climb_rate_m_s','升降设定点速度','m/s','0.1 ～ 20'],
+    ['horizontal_speed_m_s','水平运行速度','m/s','0.1 ～ 20'],['climb_rate_m_s','航点巡航升降速度','m/s','0.1 ～ 20；起飞及普通航点使用'],
     ['hover_ms','抵达后悬停','ms','0 ～ 600000'],['arrival_xy_m','水平抵达误差','m','0.05 ～ 2'],['arrival_z_m','高度抵达误差','m','0.05 ～ 2']]},
-  {name:'加速度设置', hint:'水平轨迹按飞机实际位置和速度规划；实际水平加减速度取水平加速度与“可实现水平加减速度”中的较小值；离地确认完成后直接使用这些参数。下降仍按 1.5 m/s²。', fields:[
-    ['horizontal_accel_m_s2','水平加速度','m/s²','0.1 ～ 30'],['horizontal_tracking_accel_m_s2','可实现水平加减速度','m/s²','0.1 ～ 30'],
-    ['horizontal_lead_m','水平设定点最大超前','m','0.1 ～ 2'],['climb_accel_m_s2','上升加速度','m/s²','0.1 ～ 30']]},
-  {name:'相机目标与撞击速度', hint:'完成预设航点后，使用当前位置加相机相对坐标计算目标。丢目标后不设超时，继续飞向最后目标；有效新坐标才更新。水平运行速度同样用于相机接近；撞击速度大于运行速度时允许加速到撞击速度。目标点速度为 0 时减速到点；大于 0 时按设定速度通过目标点，越过目标平面后制动；制动结束后有新的有效图像则再次接近，没有新目标则以最后目标坐标保持，越过后会向该点回调。速度沿三维目标方向，受升降速度上限、加速度、可用距离与 PX4 限制；不保证实机一定达到。', fields:[
-    ['vision_pursuit_speed_m_s','目标点撞击速度','m/s','0 ～ 20；0 = 到点停止']]},
+  {name:'平滑起飞', hint:'起飞使用独立加速度平滑加减速，并结合实测高度与竖直速度减速；不设置参考高度最大超前限制。起飞速度上限仍使用航点巡航升降速度。', fields:[
+    ['takeoff_accel_m_s2','起飞加速度','m/s²','0.1 ～ 5；默认 0.5']]},
+  {name:'加速度设置', hint:'水平轨迹按飞机实际位置和速度规划；水平加减速度取两个水平加速度参数的较小值。这里的上升加速度用于普通航点；目标接近还受独立高度防护加速度限制；平滑起飞使用独立参数。普通下降仍按 1.5 m/s²。', fields:[
+    ['horizontal_accel_m_s2','水平加速度','m/s²','0.1 ～ 200'],['horizontal_tracking_accel_m_s2','可实现水平加减速度','m/s²','0.1 ～ 200'],
+    ['horizontal_lead_m','水平设定点最大超前','m','0.1 ～ 2'],['climb_accel_m_s2','上升加速度','m/s²','0.1 ～ 100']]},
+  {name:'相机目标与撞击速度', hint:'完成预设航点后，使用拍摄时刻的位置与姿态将相机相对坐标转换为目标。丢目标后不设超时，继续飞向最后目标；有效新坐标才更新。水平运行速度同样用于相机接近；撞击速度大于运行速度时允许加速到撞击速度。目标点速度为 0 时减速到点；大于 0 时按设定速度通过目标点，越过目标平面后制动；制动结束后收到新的有效图像，先在当前位置重新定高，再次接近，没有新目标则以最后目标坐标保持，越过后会向该点回调。横向纠偏根据目标位置和实测侧滑速度计算，转向根据有效图像水平误差独立控制。最终仍受水平速度、目标接近升降速度、加速度、可用距离与 PX4 限制；不保证实机一定达到。', fields:[
+    ['vision_pursuit_speed_m_s','目标点撞击速度','m/s','0 ～ 20；0 = 到点停止'],
+    ['vision_climb_rate_m_s','目标接近升降速度','m/s','0.1 ～ 20；实际与接近高度防护速度取较小值']]},
+  {name:'末航点定高完成条件', hint:'末航点保持水平位置调高，实际高度误差不超过设定值，且实测竖直速度绝对值小于设定值，连续满足设定的稳定时间后继续接近目标。修改条件会重新计时；高度通过多帧一致确认后采用；接近期继续限速，末端冻结最后确认高度。', fields:[
+    ['vision_height_align_speed_m_s','末航点调高速度上限','m/s','0.05 ～ 2.00；默认 0.30；仅原地竖直调高使用'],
+    ['vision_height_align_accel_m_s2','末航点调高加速度上限','m/s²','0.10 ～ 5.00；默认 0.50；用于竖直加速与减速'],
+    ['vision_height_tolerance_m','定高允许高度误差','m','0.01 ～ 0.50；默认 0.05 m = 5 cm'],
+    ['vision_height_stable_speed_m_s','定高稳定竖直速度阈值','m/s','0.01 ～ 1.00；默认 0.10；取实测速度绝对值'],
+    ['vision_height_stable_ms','定高连续稳定时间','ms','0 ～ 10000；默认 300；0 = 条件满足后立即继续']]},
+  {name:'相机外参（仅原始 CV 坐标生效）', hint:'FRD 已由相机补偿，以下外参不会重复叠加。CV 使用 FLU：前、左、上；安装角按右手 Rz·Ry·Rx。', fields:[
+    ['cam_tx_m', '相机前向偏移', 'm', '-2 ～ 2；初值 0'],
+    ['cam_ty_m', '相机左向偏移', 'm', '-2 ～ 2；初值 0'],
+    ['cam_tz_m', '相机上向偏移', 'm', '-2 ～ 2；初值 0.05'],
+    ['cam_roll_deg', '相机安装横滚角', '°', '-180 ～ 180；初值 0'],
+    ['cam_pitch_deg', '相机安装俯仰角', '°', '-180 ～ 180；初值 0'],
+    ['cam_yaw_deg', '相机安装偏航角', '°', '-180 ～ 180；初值 0']]},
+  {name:'测距安装与视觉时间', hint:'测距前/右偏移用于高度反馈。下向偏移仅修正视觉目标高度，按曝光姿态投影；水平时填 −0.10 会将视觉目标高度降低 0.10 m，不改变地面测距、起飞高度或解锁检查。时间模式 0 使用已同步的相机曝光时间，不再减延迟；模式 1 按接收时间减总延迟估算。', fields:[
+    ['rf_tx_m', '测距前向偏移', 'm', '-2 ～ 2；初值 0'],
+    ['rf_ty_m', '测距右向偏移', 'm', '-2 ～ 2；初值 0'],
+    ['rf_tz_m', '测距下向偏移（仅视觉目标）', 'm', '-2 ～ 2；初值 0；负值降低视觉目标高度'],
+    ['vis_time_mode', '视觉时间模式（0＝相机曝光，1＝接收减延迟）', '', '0 ～ 1；初值 0'],
+    ['vis_latency_ms', '接收模式总延迟', 'ms', '0 ～ 300；初值 45']]},
+  {name:'接近高度滤波与末端防护', hint:'基准标定开关默认关闭：拆桨验证基准后再设为 1。以下筛选和末端锁定只影响高度；高度不合格时保留最后可信高度，有效的前向、左右目标和图像转向仍独立更新。定高完成后才开始水平接近；丢目标继续执行最后坐标。接触点偏移使用 FLU，按完整姿态旋转补偿。', fields:[
+    ['hit_tx_m', '接触点前向偏移', 'm', '-2 ～ 2；初值 0'],
+    ['hit_ty_m', '接触点左向偏移', 'm', '-2 ～ 2；初值 0'],
+    ['hit_tz_m', '接触点上向偏移', 'm', '-2 ～ 2；初值 0'],
+    ['vision_height_approach_speed_m_s', '接近高度防护速度上限', 'm/s', '0.05 ～ 2；初值 0.3'],
+    ['vision_height_approach_accel_m_s2', '接近高度防护加速度上限', 'm/s²', '0.1 ～ 5；初值 0.5'],
+    ['vision_height_gate_calibrated', '高度基准已标定（0＝否，1＝启用门控）', '', '0 ～ 1；初值 0'],
+    ['vision_height_gate_half_m', '接近高度门控半宽', 'm', '0.01 ～ 1；初值 0.3'],
+    ['vision_height_consist_frames', '高度一致确认帧数', '帧', '3 ～ 9；初值 3'],
+    ['vision_height_consist_span_m', '一致窗口最大极差', 'm', '0.01 ～ 0.5；初值 0.1'],
+    ['vision_height_pitch_rate_rad_s', '曝光时俯仰角速度上限', 'rad/s', '0.1 ～ 5；初值 0.8'],
+    ['vision_height_min_dist_m', '视觉高度最小水平距离', 'm', '0.1 ～ 10；初值 0.6'],
+    ['vision_height_max_dist_m', '视觉高度最大水平距离', 'm', '1 ～ 100；初值 30'],
+    ['vision_height_blind_lock_m', '末端高度锁定距离', 'm', '0.1 ～ 10；初值 0.7'],
+    ['vision_height_loss_lock_ms', '后半程丢帧锁定时间', 'ms', '50 ～ 1000；初值 200'],
+    ['vision_height_window_gap_ms', '一致窗口断流清空时间', 'ms', '50 ～ 2000；初值 300']]},
+  {name:'姿态保护', hint:'倾角上限是机体相对竖直方向的总倾角，横滚与俯仰会合成计算；超过上限请求降落。默认 34.77°，对应原代码常量；姿态数据超过 500 ms 未更新仍会触发保护。', fields:[
+    ['safety_tilt_limit_deg','倾角保护上限','°','5 ～ 90；总倾角']]},
   {name:'解锁与 Offboard', hint:'先确认 Offboard，再由板子请求正常解锁；PX4 的预检拒绝仍然有效。', fields:[
     ['arm_wait_ms','首次解锁等待','ms','500 ～ 30000'],['arm_retry_ms','解锁重试间隔','ms','500 ～ 10000'],
     ['offboard_prestream_ms','Offboard 预发送','ms','1000 ～ 10000'],['mode_retry_ms','模式重试间隔','ms','500 ～ 10000'],
     ['land_retry_ms','降落重试间隔','ms','500 ～ 10000']]},
   {name:'链路与定位', hint:'心跳超时设为 0 表示无限等待：首次仍需收到飞控心跳，之后不会仅因心跳超时终止任务；位置等必要数据正常时继续发送 Offboard 目标。大于 0 时，超过设定时间未收到心跳会终止任务。', fields:[
     ['position_timeout_ms','位置数据超时','ms','200 ～ 5000'],['heartbeat_timeout_ms','心跳超时（0＝无限等待）','ms','0 或 500 ～ 10000；1500 = 1.5 秒'],
-    ['setpoint_period_ms','设定点周期','ms','40 ～ 200']]},
+    ['setpoint_period_ms','普通设定点周期','ms','40 ～ 200；视觉接近由 6m 起逐步加快，2m 内 20ms']]},
 ];
 
 function esc(v){return String(v ?? '').replace(/[&<>"']/g, ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));}
@@ -39,15 +79,33 @@ function heading(kicker,title,description,actions=''){return `<div class="headin
 function cardMetric(label,id,unit,foot){return `<article class="card"><div class="metric-label">${label}</div><div class="metric-value"><span id="${id}">—</span>${unit?`<span class="unit">${unit}</span>`:''}</div><div class="metric-foot">${foot}</div></article>`;}
 function statusHTML(){return `<div id="status-row" class="status-row warn"><span class="icon">◌</span><span id="status-message">正在检查 STM32 调试连接…</span></div>`;}
 function overview(){return `${heading('MISSION OVERVIEW','飞行总览','以起飞点为相对原点，实时查看板子接收的位置和目标。','<a class="button" href="/settings">修改目标参数 →</a>')}${statusHTML()}
-<div class="grid cols-4">${cardMetric('飞控状态','armed','', '由 PX4 心跳确认')}${cardMetric('当前高度','altitude','m','相对起飞点，向上为正')}${cardMetric('目标高度','target-up','m','网页当前配置')}${cardMetric('解锁请求','arm-count','次','由 STM32 发出')}</div>
+<div class="grid cols-4">${cardMetric('飞控状态','armed','', '由 PX4 心跳确认')}${cardMetric('当前高度','altitude','m','等待高度基准')}${cardMetric('目标离地高度','target-up','m','与飞机高度使用同一地面基准')}${cardMetric('解锁请求','arm-count','次','由 STM32 发出')}</div>
 <section id="resume-panel" class="resume-panel" hidden><div><strong>已降落上锁，等待继续指令</strong><small id="resume-note">确认现场允许再次起飞后，点击按钮由 STM32 按正常预检解锁并飞往下一航点。</small></div><button id="resume-btn" class="button primary" type="button">继续任务并解锁</button></section>
 <div class="grid cols-2" style="margin-top:17px"><section class="card"><div class="section-head" style="margin:0 0 12px"><h2>起飞点平面图</h2><span class="live-tag">LIVE / XY</span></div><div class="diagram"><canvas id="xy-canvas" aria-label="当前与目标水平位置"></canvas></div><div class="legend"><span><i class="position"></i>当前位置</span><span><i class="target"></i>目标位置</span><span>中心为起飞点 (0,0)</span></div></section>
 <section class="card"><h2>任务与链路</h2><div class="key-list"><div class="key-row"><span>飞行模式</span><strong id="flight-mode">—</strong></div><div class="key-row"><span>当前航点</span><strong id="waypoint-progress">—</strong></div><div class="key-row"><span>水平定位估计</span><strong id="estimate-status">—</strong></div><div class="key-row"><span>相对位置 (X, Y, Z)</span><code id="relative-xyz">—</code></div><div class="key-row"><span>目标位置 (X, Y, Z)</span><code id="target-xyz">—</code></div><div class="key-row"><span>设定点 (X, Y, Z)</span><code id="setpoint-xyz">—</code></div><div class="key-row"><span>心跳 / 位置数据时龄</span><code id="ages">—</code></div><div class="key-row"><span>最近飞控消息</span><strong id="last-status">—</strong></div></div></section></div>`;}
 const actionOptions=[['next','停稳后继续下一航点（末点自动降落）'],['fly_through','不减速通过此点 · 直通下一点'],['fly_through_impact_skip','旧配置：直通下一点（撞击触发已停用）'],['fly_through_impact_hold','旧配置：直通下一点（撞击悬停已停用）'],['land_stop','降落上锁 · 结束任务'],['land_rearm','降落上锁 · 自动再解锁前往下一点'],['land_wait','降落上锁 · 等待网页指令再解锁'],['hold','持续悬停 · 保持此航点']];
 function actionSelect(name,value='next'){return `<select name="${name}" aria-label="到达后动作">${actionOptions.map(([key,label])=>`<option value="${key}"${key===value?' selected':''}>${label}</option>`).join('')}</select>`;}
-function numericBounds(name){if(name==='vision_follow_distance_m')return ' min="0" max="10"';if(name==='heartbeat_timeout_ms')return ' min="0" max="10000"';if(name==='vision_pursuit_speed_m_s')return ' min="0" max="20"';if(name==='impact_threshold_m_s2')return ' min="15" max="80"';if(name==='impact_max_retreat_m')return ' min="0" max="2"';const max=name.endsWith('_accel_m_s2')?30:['horizontal_speed_m_s','departure_speed_m_s','climb_rate_m_s'].includes(name)?20:name==='horizontal_lead_m'?2:null;return max===null?'':` min="0.1" max="${max}"`;}
+const visionGuardBounds={"cam_tx_m": [-2, 2], "cam_ty_m": [-2, 2], "cam_tz_m": [-2, 2], "cam_roll_deg": [-180, 180], "cam_pitch_deg": [-180, 180], "cam_yaw_deg": [-180, 180], "rf_tx_m": [-2, 2], "rf_ty_m": [-2, 2], "rf_tz_m": [-2, 2], "vis_time_mode": [0, 1], "vis_latency_ms": [0, 300], "hit_tx_m": [-2, 2], "hit_ty_m": [-2, 2], "hit_tz_m": [-2, 2], "vision_height_approach_speed_m_s": [0.05, 2], "vision_height_approach_accel_m_s2": [0.1, 5], "vision_height_gate_calibrated": [0, 1], "vision_height_gate_half_m": [0.01, 1], "vision_height_consist_frames": [3, 9], "vision_height_consist_span_m": [0.01, 0.5], "vision_height_pitch_rate_rad_s": [0.1, 5], "vision_height_min_dist_m": [0.1, 10], "vision_height_max_dist_m": [1, 100], "vision_height_blind_lock_m": [0.1, 10], "vision_height_loss_lock_ms": [50, 1000], "vision_height_window_gap_ms": [50, 2000]};
+const visionIntegerFields = new Set(['vis_time_mode','vision_height_gate_calibrated','vision_height_consist_frames','vision_height_loss_lock_ms','vision_height_window_gap_ms']);
+function numericBounds(name){
+  if(visionGuardBounds[name])return ` min="${visionGuardBounds[name][0]}" max="${visionGuardBounds[name][1]}"`;
+  if(name==='vision_height_stable_ms')return ' min="0" max="10000"';
+  const heightBounds={vision_height_tolerance_m:[0.01,0.5],vision_height_stable_speed_m_s:[0.01,1],vision_height_align_speed_m_s:[0.05,2],vision_height_align_accel_m_s2:[0.1,5]};
+  if(heightBounds[name])return ` min="${heightBounds[name][0]}" max="${heightBounds[name][1]}"`;
+  const takeoffBounds={takeoff_accel_m_s2:[0.1,5]};
+  if(takeoffBounds[name])return ` min="${takeoffBounds[name][0]}" max="${takeoffBounds[name][1]}"`;
+  if(name==='safety_tilt_limit_deg')return ' min="5" max="90"';
+  if(name==='vision_follow_distance_m')return ' min="0" max="10"';
+  if(name==='heartbeat_timeout_ms')return ' min="0" max="10000"';
+  if(name==='vision_pursuit_speed_m_s')return ' min="0" max="20"';
+  if(name==='impact_threshold_m_s2')return ' min="15" max="80"';
+  if(name==='impact_max_retreat_m')return ' min="0" max="2"';
+  const accelLimits={horizontal_accel_m_s2:200,horizontal_tracking_accel_m_s2:200,climb_accel_m_s2:100};
+  const max=accelLimits[name]!==undefined?accelLimits[name]:(name.endsWith('_accel_m_s2')?30:['horizontal_speed_m_s','departure_speed_m_s','climb_rate_m_s','vision_climb_rate_m_s'].includes(name)?20:name==='horizontal_lead_m'?2:null);
+  return max===null?'':` min="0.1" max="${max}"`;
+}
 function waypointRow(point={x_m:0,y_m:0,up_m:0.3},action='next',index=2){return `<div class="waypoint-row"><div class="waypoint-row-head"><span class="waypoint-badge">${index}</span><strong>航点 ${index}</strong><button type="button" class="remove-waypoint" aria-label="删除航点 ${index}">删除</button></div><div class="waypoint-fields"><label>X <input class="wp-x" type="number" step="0.01" min="-30" max="30" required value="${esc(point.x_m)}"></label><label>Y <input class="wp-y" type="number" step="0.01" min="-30" max="30" required value="${esc(point.y_m)}"></label><label>高度 <input class="wp-up" type="number" step="0.01" min="0" max="20" required value="${esc(point.up_m)}"></label><label class="waypoint-action">到达后 ${actionSelect('wp-action',action)}</label></div></div>`;}
-function settings(){const sections=groups.map(g=>`<section class="parameter-group"><h2>${g.name}</h2><p>${g.hint}</p><div class="form-grid">${g.fields.map(([name,label,unit,range])=>`<label class="field"><span class="field-label"><span>${label}</span><em>${unit}</em></span><input name="${name}" type="number" step="${unit==='ms'?'1':'0.01'}"${numericBounds(name)} required><small>${range}</small></label>`).join('')}</div></section>`).join('');return `${heading('FLIGHT PARAMETERS','飞行参数','设置航点顺序与到达动作。降落上锁动作会等待 PX4 确认落地。')}${statusHTML()}<form id="config-form"><section class="mission-panel"><div><span class="eyebrow">MISSION START</span><h2>任务启动</h2><p>关闭自动解锁后，STM32 会等待手动解锁；自动恢复航点仍按该航点动作执行。</p></div><label class="switch-line"><span>首次上电自动解锁</span><input name="auto_arm" type="checkbox"><i></i></label></section><section class="mission-panel"><div><span class="eyebrow">TAKEOFF CONFIRMATION</span><h2>离地确认保护</h2><p>开启时，测距、高度、飞控离地状态和速度需连续一致，且达到目标高度附近（较高目标至少离地 0.8 米），才允许水平运动；20 秒未确认则请求降落。飞行中切换会在下次解锁时生效。</p></div><label class="switch-line"><span>启用离地确认保护</span><input name="takeoff_confirmation_enabled" type="checkbox"><i></i></label></section><section class="mission-panel"><div><span class="eyebrow">LATERAL DEPARTURE</span><h2>横向偏离保护</h2><p>开启时，起飞后前 6 秒若离起飞点超过 0.08 m 且继续向外移动超过 0.20 m/s，就请求降落。该开关不影响离地确认。</p></div><label class="switch-line"><span>启用横向偏离保护</span><input name="takeoff_protection_enabled" type="checkbox"><i></i></label></section>${sections}<section class="parameter-group"><div class="waypoint-section-head"><div><span class="eyebrow">WAYPOINT ACTIONS</span><h2>航点到达动作</h2><p>“停稳后继续”按悬停时间等待；“直通”在急转弯或反向时仍会减速。旧撞击动作现在按普通直通处理。</p></div><button id="add-waypoint" type="button" class="button">＋ 添加航点</button></div><div class="waypoint-row first-waypoint"><div class="waypoint-row-head"><span class="waypoint-badge">1</span><strong>航点 1</strong><small>坐标在上方“航点 1”区域设置</small></div><label class="first-action">到达后 ${actionSelect('first_action','land_stop')}</label></div><div id="waypoint-list" class="waypoint-list"></div><p class="small-note mission-note">最多 8 个航点。“持续悬停”在到点等待结束后保持当前航点，直到网页更改任务或人工接管；直通动作只适用于有下一航点的点；IMU 撞击跳点和撞击悬停已停用。</p></section><div class="savebar"><div><strong id="save-state">等待加载参数</strong><small>飞行中修改航点表会保持当前序号；进入降落后不能取消该次降落。</small></div><button class="button primary" type="submit" id="save-btn">保存并应用</button></div></form>`;}
+function settings(){const sections=groups.map(g=>`<section class="parameter-group"><h2>${g.name}</h2><p>${g.hint}</p><div class="form-grid">${g.fields.map(([name,label,unit,range])=>`<label class="field"><span class="field-label"><span>${label}</span><em>${unit}</em></span><input name="${name}" type="number" step="${((unit==='ms'&&name!=='vis_latency_ms')||visionIntegerFields.has(name))?'1':'0.01'}"${numericBounds(name)} required><small>${range}</small></label>`).join('')}</div></section>`).join('');return `${heading('FLIGHT PARAMETERS','飞行参数','设置航点顺序与到达动作。降落上锁动作会等待 PX4 确认落地。')}${statusHTML()}<form id="config-form"><section class="mission-panel"><div><span class="eyebrow">MISSION START</span><h2>任务启动</h2><p>关闭自动解锁后，STM32 会等待手动解锁；自动恢复航点仍按该航点动作执行。</p></div><label class="switch-line"><span>首次上电自动解锁</span><input name="auto_arm" type="checkbox"><i></i></label></section><section class="mission-panel"><div><span class="eyebrow">TAKEOFF CONFIRMATION</span><h2>离地确认保护</h2><p>开启时，测距、高度、飞控离地状态和速度需连续一致，且达到目标高度附近（较高目标至少离地 0.8 米），才允许水平运动；20 秒未确认则请求降落。飞行中切换会在下次解锁时生效。</p></div><label class="switch-line"><span>启用离地确认保护</span><input name="takeoff_confirmation_enabled" type="checkbox"><i></i></label></section><section class="mission-panel"><div><span class="eyebrow">LATERAL DEPARTURE</span><h2>横向偏离保护</h2><p>开启时，起飞后前 6 秒若离起飞点超过 0.08 m 且继续向外移动超过 0.20 m/s，就请求降落。该开关不影响离地确认。</p></div><label class="switch-line"><span>启用横向偏离保护</span><input name="takeoff_protection_enabled" type="checkbox"><i></i></label></section>${sections}<section class="parameter-group"><div class="waypoint-section-head"><div><span class="eyebrow">WAYPOINT ACTIONS</span><h2>航点到达动作</h2><p>“停稳后继续”按悬停时间等待；“直通”在急转弯或反向时仍会减速。旧撞击动作现在按普通直通处理。</p></div><button id="add-waypoint" type="button" class="button">＋ 添加航点</button></div><div class="waypoint-row first-waypoint"><div class="waypoint-row-head"><span class="waypoint-badge">1</span><strong>航点 1</strong><small>坐标在上方“航点 1”区域设置</small></div><label class="first-action">到达后 ${actionSelect('first_action','land_stop')}</label></div><div id="waypoint-list" class="waypoint-list"></div><p class="small-note mission-note">最多 8 个航点。“持续悬停”在到点等待结束后保持当前航点，直到网页更改任务或人工接管；直通动作只适用于有下一航点的点；IMU 撞击跳点和撞击悬停已停用。</p></section><div class="savebar"><div><strong id="save-state">等待加载参数</strong><small>飞行中修改航点表会保持当前序号；进入降落后不能取消该次降落。</small></div><button class="button primary" type="submit" id="save-btn">保存并应用</button></div></form>`;}
 function table(rows){return `<div class="table-wrap"><table class="data-table"><thead><tr><th>数据</th><th>当前值</th><th>说明</th></tr></thead><tbody>${rows.map(([label,id,note])=>`<tr><td>${label}</td><td id="${id}">—</td><td>${note}</td></tr>`).join('')}</tbody></table></div>`;}
 function telemetry(){return `${heading('MAVLINK RECEIVE','接收数据','从 STM32 内存读取解析后的 PX4 心跳、位置、应答与状态消息。')}${statusHTML()}<p><a class="button" href="/logs">打开 SD 卡日志下载</a></p>${flashPanel()}${recordingPanel()}<div class="grid cols-4">${cardMetric('接收字节','rx-bytes','B','UART8 / 飞控')}${cardMetric('有效帧','rx-frames','帧','MAVLink CRC 验证后')}${cardMetric('位置帧','rx-positions','帧','LOCAL_POSITION_NED')}${cardMetric('状态消息','rx-statuses','条','STATUSTEXT')}</div>
 <div class="grid cols-2" style="margin-top:17px"><section class="card"><h2>位置与坐标</h2>${table([['本地 NED X','ned-x','飞控原点，向北'],['本地 NED Y','ned-y','飞控原点，向东'],['本地 NED Z','ned-z','飞控原点，向下'],['起飞原点 X / Y / Z','home-xyz','解锁时冻结'],['相对 X / Y / 上','rel-xyz','网页目标使用的坐标'],['设定点 X / Y / 上','set-xyz','限速后的输出']])}</section>
@@ -84,12 +142,14 @@ function updateOverview(s){
   const points=[{x_m:c.target_x_m,y_m:c.target_y_m,up_m:c.target_up_m},...c.extra_waypoints];
   const index=Math.min(t?.waypoint_index??0,points.length-1), target=points[index];
   set('armed',t?(t.armed?'已解锁':'未解锁'):'—');
-  set('altitude',fixed(t?.relative_up));
-  set('target-up',fixed(target.up_m));
+  set('altitude',fixed(s.safety?.version>=2 ? (s.safety.height_ready?s.safety.height_agl:null):t?.relative_up));
+  const altitudeCard=document.getElementById('altitude')?.closest('.card');
+  if(altitudeCard){altitudeCard.querySelector('.metric-label').textContent=s.safety?.version>=2?'当前离地高度':'当前相对高度';altitudeCard.querySelector('.metric-foot').textContent=s.safety?.version>=2?(s.safety.height_ready?'下视测距＋采样时刻姿态补偿':'等待有效测距与姿态历史'):'相对起飞点，向上为正';}
+  set('target-up',fixed(s.safety?.version>=2?s.safety.target_height_agl:target.up_m));
   set('arm-count',count(t?.arm_request_count));
   set('flight-mode',t?(t.terminal?'任务已停止':t.mission_phase===3?'已上锁，等待继续指令':t.mission_phase===2?'正在再次解锁':t.landing?'降落与上锁中':t.impact_hold_active?(t.impact_braking?'撞击后制动中':'撞击后持续悬停'):t.offboard?'Offboard':'非 Offboard'):'—');
   if(s.safety?.fault)set('flight-mode',`保护已锁定：${s.safety.message}`);
-  else if(t&&s.safety?.waiting&&(!t.armed||s.safety.waiting===10))set('flight-mode',s.safety.message);
+  else if(t&&s.safety?.waiting&&(!t.armed||(s.safety.waiting===10||s.safety.waiting===11)))set('flight-mode',s.safety.message);
   const resumePanel=document.getElementById('resume-panel');
   resumePanel.hidden=!(t?.mission_phase===3 && !t.terminal);
   const canResume=s.applied && s.running && !t?.armed &&
@@ -173,7 +233,7 @@ if(form){
   form.addEventListener('input',markDirty);form.addEventListener('change',markDirty);
   document.getElementById('add-waypoint').addEventListener('click',()=>{const list=document.getElementById('waypoint-list');if(list.children.length>=7){showToast('最多添加 7 个后续航点');return;}list.insertAdjacentHTML('beforeend',waypointRow({x_m:0,y_m:0,up_m:0.3},'next',list.children.length+2));markDirty();});
   document.getElementById('waypoint-list').addEventListener('click',ev=>{const button=ev.target.closest('.remove-waypoint');if(!button)return;button.closest('.waypoint-row').remove();renumber();markDirty();});
-  form.addEventListener('submit',async ev=>{ev.preventDefault();const config={...latest.config};for(const [name,unit] of groups.flatMap(g=>g.fields).map(f=>[f[0],f[2]])){const raw=form.elements[name].value;config[name]=unit==='ms'?Number.parseInt(raw,10):Number(raw);}config.auto_arm=form.elements.auto_arm.checked;config.takeoff_protection_enabled=form.elements.takeoff_protection_enabled.checked;config.takeoff_confirmation_enabled=form.elements.takeoff_confirmation_enabled.checked;const button=document.getElementById('save-btn');button.disabled=true;try{const rows=[...document.querySelectorAll('#waypoint-list .waypoint-row')];config.extra_waypoints=rows.map((row,index)=>{const values=['.wp-x','.wp-y','.wp-up'].map(selector=>Number(row.querySelector(selector).value));if(values.some(v=>!Number.isFinite(v)))throw Error(`航点 ${index+2} 坐标无效`);return {x_m:values[0],y_m:values[1],up_m:values[2]};});config.waypoint_actions=[form.elements.first_action.value,...rows.map(row=>row.querySelector('select').value)];if(['land_rearm','land_wait','fly_through','fly_through_impact_skip','fly_through_impact_hold'].includes(config.waypoint_actions.at(-1)))throw Error('最后一个航点不能选择“再解锁”或“直通下一点”');const response=await fetch('/api/config',{method:'POST',headers:{'Content-Type':'application/json','X-Flight-Token':token},body:JSON.stringify(config)});const result=await response.json();if(!response.ok)throw Error(result.error||'保存失败');dirty=false;set('save-state',result.written_to_ram?'已保存，等待 MCU 确认':'已保存到代码，板上待同步');showToast(result.message);await poll();}catch(e){showToast(e.message);}finally{button.disabled=false;}});
+  form.addEventListener('submit',async ev=>{ev.preventDefault();const config={...latest.config};for(const [name,unit] of groups.flatMap(g=>g.fields).map(f=>[f[0],f[2]])){const raw=form.elements[name].value;config[name]=((unit==='ms'&&name!=='vis_latency_ms')||visionIntegerFields.has(name))?Number.parseInt(raw,10):Number(raw);}config.auto_arm=form.elements.auto_arm.checked;config.takeoff_protection_enabled=form.elements.takeoff_protection_enabled.checked;config.takeoff_confirmation_enabled=form.elements.takeoff_confirmation_enabled.checked;const button=document.getElementById('save-btn');button.disabled=true;try{const rows=[...document.querySelectorAll('#waypoint-list .waypoint-row')];config.extra_waypoints=rows.map((row,index)=>{const values=['.wp-x','.wp-y','.wp-up'].map(selector=>Number(row.querySelector(selector).value));if(values.some(v=>!Number.isFinite(v)))throw Error(`航点 ${index+2} 坐标无效`);return {x_m:values[0],y_m:values[1],up_m:values[2]};});config.waypoint_actions=[form.elements.first_action.value,...rows.map(row=>row.querySelector('select').value)];if(['land_rearm','land_wait','fly_through','fly_through_impact_skip','fly_through_impact_hold'].includes(config.waypoint_actions.at(-1)))throw Error('最后一个航点不能选择“再解锁”或“直通下一点”');const response=await fetch('/api/config',{method:'POST',headers:{'Content-Type':'application/json','X-Flight-Token':token},body:JSON.stringify(config)});const result=await response.json();if(!response.ok)throw Error(result.error||'保存失败');dirty=false;set('save-state',result.written_to_ram?'已保存，等待 MCU 确认':'已保存到代码，板上待同步');showToast(result.message);await poll();}catch(e){showToast(e.message);}finally{button.disabled=false;}});
 }
 const buildButton=document.getElementById('build-btn');if(buildButton)buildButton.addEventListener('click',async()=>{buildButton.disabled=true;set('build-output','正在构建 Debug 固件…');try{const response=await fetch('/api/build',{method:'POST',headers:{'X-Flight-Token':token},body:''});const result=await response.json();set('build-output',result.output||result.error||'构建没有输出');showToast(result.ok?'构建成功；使用 VS Code 调试入口烧录后再继续运行。':result.error||'构建失败，请查看输出');}catch(e){set('build-output',e.message);showToast(e.message);}finally{buildButton.disabled=false;await poll();}});
 const resumeButton=document.getElementById('resume-btn');if(resumeButton)resumeButton.addEventListener('click',async()=>{resumeButton.disabled=true;try{const response=await fetch('/api/resume',{method:'POST',headers:{'X-Flight-Token':token},body:''});const result=await response.json();if(!response.ok)throw Error(result.error||'继续任务失败');showToast(result.message);}catch(e){showToast(e.message);}finally{await poll();}});

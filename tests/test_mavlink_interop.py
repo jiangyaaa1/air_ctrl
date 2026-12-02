@@ -1,7 +1,9 @@
 """Cross-check firmware receive/logs against the independent pymavlink encoder.
 
-Dev test: gcc -shared -fPIC -ICore/Inc Core/Src/mavlink_min.c
-  Core/Src/mavlink_log.c -o /tmp/air_ctrl_mavlink_full.so
+Dev test (run as one command from the project root):
+  gcc -shared -fPIC -Iuser_jhh/core/BSP/MAVLink -Iuser_jhh/core/APP/Logger
+  -IThirdParty/mavlink user_jhh/core/BSP/MAVLink/mavlink_min.c
+  user_jhh/core/APP/Logger/mavlink_log.c -o /tmp/air_ctrl_mavlink_full.so
 Then: python3 tests/test_mavlink_interop.py /tmp/air_ctrl_mavlink_full.so
 Requires pymavlink 2.4.49 only for this development test.
 """

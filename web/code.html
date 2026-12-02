@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>代码说明 · Flight Local</title>
+  <link rel="icon" href="/favicon.svg">
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/code.css">
+  <script src="/code.js" defer></script>
+</head>
+<body>
+  <div class="shell">
+    <aside class="sidebar">
+      <div class="brand"><div class="brand-mark">✳</div><div><strong>FLIGHT LOCAL</strong><small>STM32H743 / PX4 工作台</small></div></div>
+      <div class="nav-label">工作区</div>
+      <nav aria-label="主导航">
+        <a href="/"><span class="nav-icon">⌁</span> 总览</a>
+        <a href="/settings"><span class="nav-icon">◎</span> 飞行参数</a>
+        <a href="/telemetry"><span class="nav-icon">◉</span> 接收数据</a>
+        <a href="/logs"><span class="nav-icon">⇩</span> 日志下载</a>
+        <a href="/debug"><span class="nav-icon">⌘</span> 调试与构建</a>
+        <a class="active" href="/code" aria-current="page"><span class="nav-icon" aria-hidden="true">▤</span> 代码说明</a>
+        <a href="/constraints"><span class="nav-icon">⊢</span> 代码限制</a>
+        <a href="/logic"><span class="nav-icon">⋈</span> 业务逻辑</a>
+      </nav>
+      <div class="sidebar-bottom"><div class="side-dot"></div><span>仅本机访问</span></div>
+    </aside>
+    <div class="workspace">
+      <header class="topbar">
+        <div class="breadcrumb">FLIGHT LOCAL <span>/</span> <b>代码说明</b></div>
+        <span class="catalog-top-label"><i></i> STM32 用户代码</span>
+      </header>
+      <main class="catalog-page">
+        <div class="heading catalog-heading">
+          <div><div class="eyebrow">PROJECT EXPLORER</div><h1>从目录，读懂代码</h1><p>展开文件夹，查看每个模块和文件负责什么。</p></div>
+          <button class="button" id="refresh" type="button">↻ 刷新目录</button>
+        </div>
+        <div class="catalog-layout">
+          <aside class="explorer" aria-label="用户代码文件浏览器">
+            <div class="explorer-top"><span>资源管理器</span><span class="explorer-project">AIR_CTRL</span></div>
+            <label class="search-wrap"><span aria-hidden="true">⌕</span><input id="search" type="search" placeholder="搜索文件、作用或函数…" aria-label="搜索文件、作用或函数" autocomplete="off"><kbd>/</kbd></label>
+            <div class="tree-toolbar"><span id="tree-count">正在读取目录</span><div><button type="button" id="expand-all" title="展开全部" aria-label="展开全部">＋</button><button type="button" id="collapse-all" title="折叠全部" aria-label="折叠全部">－</button></div></div>
+            <nav id="file-tree" class="file-tree" aria-label="user_jhh 文件目录" aria-busy="true"></nav>
+            <p class="tree-empty" id="tree-empty" hidden>没有找到匹配的文件或模块。</p>
+            <div class="explorer-footer"><span class="explorer-dot"></span><span id="catalog-status" role="status" aria-live="polite">正在读取 user_jhh…</span></div>
+          </aside>
+          <section id="file-detail" class="file-detail" aria-label="文件与模块说明">
+            <div class="detail-loading">正在准备代码说明…</div>
+          </section>
+        </div>
+        <p class="catalog-footnote">目录来自当前工程的 <code>user_jhh</code> 文件夹 · <code>.c</code> 放实现，<code>.h</code> 放接口、数据结构和常量</p>
+        <noscript><p>请启用 JavaScript 以展开目录并查看文件说明。</p></noscript>
+      </main>
+    </div>
+  </div>
+</body>
+</html>

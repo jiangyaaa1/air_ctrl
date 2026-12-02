@@ -11,7 +11,7 @@ inputs = {root / name for name in (
     "CMakeLists.txt", "CMakePresets.json", "STM32H743xx_FLASH.ld",
     "startup_stm32h743xx.s", "web/build_id.py",
 )}
-for directory in ("Core", "Drivers", "ThirdParty", "cmake"):
+for directory in ("Core", "user_jhh", "Drivers", "ThirdParty", "cmake"):
     inputs.update(p for p in (root / directory).rglob("*")
                   if p.is_file() and p.suffix.lower() in {".c", ".h", ".s", ".cmake", ".txt"})
 

@@ -57,20 +57,11 @@ target_link_directories(${CMAKE_PROJECT_NAME} PRIVATE
     # Add user defined library search paths
 )
 
-# Add sources to executable
+# Add user-maintained modules
+add_subdirectory(user_jhh)
+
+# Add middleware sources to executable
 target_sources(${CMAKE_PROJECT_NAME} PRIVATE
-    Core/Src/flight_app.c
-    Core/Src/nav_fusion.c
-    Core/Src/nav_log.c
-    Core/Src/mavlink_min.c
-    Core/Src/mavlink_log.c
-    Core/Src/mavlink_flash.c
-    Core/Src/mavlink_flash_hal.c
-    Core/Src/vision_uart_rx.c
-    Core/Src/vision_approach.c
-    Core/Src/vision_servo.c
-    Core/Src/board_log.c
-    Core/Src/sd_disk.c
     Drivers/STM32H7xx_HAL_Driver/Src/stm32h7xx_hal_rtc.c
     Drivers/STM32H7xx_HAL_Driver/Src/stm32h7xx_hal_rtc_ex.c
     ThirdParty/FatFs/ff.c
